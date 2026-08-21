@@ -10,7 +10,16 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  const playerId = req.query.player_id || req.body?.player_id;
+  if (!['GET', 'POST'].includes(req.method)) {
+    return res.status(405).json({
+      success: false,
+      error: 'Only GET and POST requests are allowed'
+    });
+  }
+
+  const playerId =
+    req.query?.player_id ||
+    req.body?.player_id;
 
   if (!playerId) {
     return res.status(400).json({
@@ -19,20 +28,22 @@ export default async function handler(req, res) {
     });
   }
 
+  const cleanPlayerId = String(playerId).trim();
+
+  if (!/^\d{8,12}$/.test(cleanPlayerId)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid Free Fire Player ID'
+    });
+  }
+
   let browser;
 
   try {
     browser = await puppeteer.launch({
-      args: [
-        ...chromium.args,
-        '--no-sandbox',
-        '--disable-setuid-sandbox'
-      ],
-
+      args: chromium.args,
       defaultViewport: chromium.defaultViewport,
-
       executablePath: await chromium.executablePath(),
-
       headless: chromium.headless
     });
 
@@ -59,7 +70,7 @@ export default async function handler(req, res) {
           method: 'POST',
 
           headers: {
-            'Accept': 'application/json, text/plain, */*',
+            Accept: 'application/json, text/plain, */*',
             'Content-Type': 'application/json',
             'Accept-Language': 'en-US,en;q=0.9'
           },
@@ -91,11 +102,12 @@ export default async function handler(req, res) {
         status: apiResponse.status,
         data
       };
-    }, String(playerId).trim());
+    }, cleanPlayerId);
 
     if (!response.ok) {
       return res.status(response.status || 502).json({
         success: false,
+        verified: false,
         error: 'Garena API request failed',
         http_code: response.status,
         response: response.data
@@ -105,14 +117,13 @@ export default async function handler(req, res) {
     return res.status(200).json({
       success: true,
       verified: true,
-
-      player_id: String(playerId).trim(),
+      player_id: cleanPlayerId,
 
       data: {
-        open_id: response.data.open_id ?? null,
-        region: response.data.region ?? null,
-        nickname: response.data.nickname ?? null,
-        img_url: response.data.img_url ?? null
+        open_id: response.data?.open_id ?? null,
+        region: response.data?.region ?? null,
+        nickname: response.data?.nickname ?? null,
+        img_url: response.data?.img_url ?? null
       },
 
       raw_response: response.data
@@ -123,12 +134,17 @@ export default async function handler(req, res) {
 
     return res.status(500).json({
       success: false,
-      error: error.message
+      verified: false,
+      error: error.message || 'Internal server error'
     });
 
   } finally {
     if (browser) {
-      await browser.close();
+      try {
+        await browser.close();
+      } catch (error) {
+        console.error('Browser close error:', error);
+      }
     }
   }
 }
