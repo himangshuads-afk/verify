@@ -23,69 +23,109 @@ export default async function handler(req, res) {
 
   try {
     browser = await puppeteer.launch({
-      args: [...chromium.args, '--no-sandbox', '--disable-setuid-sandbox'],
+      args: [
+        ...chromium.args,
+        '--no-sandbox',
+        '--disable-setuid-sandbox'
+      ],
+
       defaultViewport: chromium.defaultViewport,
+
       executablePath: await chromium.executablePath(),
+
       headless: chromium.headless
     });
 
     const page = await browser.newPage();
 
     await page.setUserAgent(
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
+      'AppleWebKit/537.36 (KHTML, like Gecko) ' +
+      'Chrome/120.0.0.0 Safari/537.36'
     );
 
-    // Navigate to the shop page — DataDome challenge executes and resolves here
-    await page.goto('https://shop.garena.sg/?app_id=100067&channel=202283', {
-      waitUntil: 'networkidle2',
-      timeout: 30000
-    });
+    await page.goto(
+      'https://shop.garena.sg/?app_id=100067&channel=202283',
+      {
+        waitUntil: 'networkidle2',
+        timeout: 30000
+      }
+    );
 
-    // Wait for datadome cookie to appear
-    let cookies = await page.cookies();
-    let datadomeCookie = cookies.find(c => c.name === 'datadome');
-
-    // If challenge is still running, wait for it to complete
-    if (!datadomeCookie) {
-      await page.waitForFunction(
-        () => document.cookie.includes('datadome'),
-        { timeout: 15000 }
-      ).catch(() => null);
-
-      cookies = await page.cookies();
-      datadomeCookie = cookies.find(c => c.name === 'datadome');
-    }
-
-    if (!datadomeCookie) {
-      throw new Error('Failed to obtain datadome cookie');
-    }
-
-    // Now hit the API with the valid cookie
     const response = await page.evaluate(async (pid) => {
-      const res = await fetch(
-        `https://shop.garena.sg/api/auth/player_id_login?player_id=${pid}&app_id=100067`,
+      const apiResponse = await fetch(
+        'https://shop.garena.sg/api/auth/player_id_login',
         {
           method: 'POST',
+
           headers: {
-            'Content-Type': 'application/json'
+            'Accept': 'application/json, text/plain, */*',
+            'Content-Type': 'application/json',
+            'Accept-Language': 'en-US,en;q=0.9'
           },
-          credentials: 'include'
+
+          credentials: 'include',
+
+          body: JSON.stringify({
+            app_id: 100067,
+            login_id: pid
+          })
         }
       );
-      return res.json();
-    }, playerId);
+
+      const contentType =
+        apiResponse.headers.get('content-type') || '';
+
+      let data;
+
+      if (contentType.includes('application/json')) {
+        data = await apiResponse.json();
+      } else {
+        data = {
+          raw_response: await apiResponse.text()
+        };
+      }
+
+      return {
+        ok: apiResponse.ok,
+        status: apiResponse.status,
+        data
+      };
+    }, String(playerId).trim());
+
+    if (!response.ok) {
+      return res.status(response.status || 502).json({
+        success: false,
+        error: 'Garena API request failed',
+        http_code: response.status,
+        response: response.data
+      });
+    }
 
     return res.status(200).json({
       success: true,
-      player_id: playerId,
-      data: response
+      verified: true,
+
+      player_id: String(playerId).trim(),
+
+      data: {
+        open_id: response.data.open_id ?? null,
+        region: response.data.region ?? null,
+        nickname: response.data.nickname ?? null,
+        img_url: response.data.img_url ?? null
+      },
+
+      raw_response: response.data
     });
 
   } catch (error) {
+    console.error('FF API Error:', error);
+
     return res.status(500).json({
       success: false,
       error: error.message
     });
+
   } finally {
     if (browser) {
       await browser.close();
