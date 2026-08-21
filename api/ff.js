@@ -7,12 +7,13 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
   }
 
   if (!['GET', 'POST'].includes(req.method)) {
     return res.status(405).json({
       success: false,
+      verified: false,
       error: 'Only GET and POST requests are allowed'
     });
   }
@@ -24,6 +25,7 @@ export default async function handler(req, res) {
   if (!playerId) {
     return res.status(400).json({
       success: false,
+      verified: false,
       error: 'player_id is required'
     });
   }
@@ -33,6 +35,7 @@ export default async function handler(req, res) {
   if (!/^\d{8,12}$/.test(cleanPlayerId)) {
     return res.status(400).json({
       success: false,
+      verified: false,
       error: 'Invalid Free Fire Player ID'
     });
   }
@@ -44,7 +47,8 @@ export default async function handler(req, res) {
       args: chromium.args,
       defaultViewport: chromium.defaultViewport,
       executablePath: await chromium.executablePath(),
-      headless: chromium.headless
+      headless: true,
+      ignoreHTTPSErrors: false
     });
 
     const page = await browser.newPage();
@@ -52,7 +56,7 @@ export default async function handler(req, res) {
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
       'AppleWebKit/537.36 (KHTML, like Gecko) ' +
-      'Chrome/120.0.0.0 Safari/537.36'
+      'Chrome/143.0.0.0 Safari/537.36'
     );
 
     await page.goto(
@@ -142,8 +146,11 @@ export default async function handler(req, res) {
     if (browser) {
       try {
         await browser.close();
-      } catch (error) {
-        console.error('Browser close error:', error);
+      } catch (closeError) {
+        console.error(
+          'Browser close error:',
+          closeError
+        );
       }
     }
   }
